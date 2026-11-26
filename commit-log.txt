@@ -1,0 +1,178 @@
+﻿$ git -C arrow log -1 --format=fuller
+commit 9841e6feef01d78bb6f05c2c8be8da26dcad4009
+Author:     Aditya Pandey <aditya060806@gmail.com>
+AuthorDate: Fri Nov 27 04:55:06 2026 +0530
+Commit:     Aditya Pandey <aditya060806@gmail.com>
+CommitDate: Fri Nov 27 04:56:49 2026 +0530
+
+    GH-41388: [Python] Preserve interior null bytes when converting NumPy bytes arrays to Binary/LargeBinary
+    
+    When a numpy.ndarray with a fixed-width bytes dtype (``S``) is converted
+    to a pyarrow Binary or LargeBinary array, ``NumPyConverter::VisitBinary``
+    used ``strnlen`` to determine the length of each value. That
+    truncated every value at the first interior null byte, silently dropping
+    real payload data. NumPy's ``S`` dtype only zero-pads *trailing* bytes
+    of short values, so stripping just trailing null bytes preserves
+    NumPy's documented semantics while keeping all genuine interior data.
+    
+    The fix replaces the ``strnlen``-based length computation inside the
+    ``AppendNotNull`` lambda in
+    ``python/pyarrow/src/arrow/python/numpy_to_arrow.cc`` with a loop that
+    decrements past trailing null bytes only. The lambda feeds both
+    ``Visit(const BinaryType&)`` and ``Visit(const LargeBinaryType&)``, so
+    both variable-length binary types are fixed by one change.
+    ``FixedSizeBinaryType`` uses a separate code path and is unaffected.
+    
+    The direction (``strnlen`` -> strip trailing nulls) was proposed by
+    Arrow committer jorisvandenbossche in
+    https://github.com/apache/arrow/issues/41388#issuecomment-2088180177.
+    
+    Reproducer (from issue #41388)
+    ------------------------------
+    
+        import numpy as np
+        import pyarrow as pa
+    
+        np_array = np.array([
+            b'This data contains \x00 and bytes after it',
+            b'This data does not have any null bytes.',
+        ])
+        pa_arr = pa.array(np_array, type=pa.binary())
+        assert pa_arr[0].as_py() == b'This data contains \x00 and bytes after it'
+    
+    Before this change (pyarrow 23.0.0):
+        got:      b'This data contains '
+        expected: b'This data contains \x00 and bytes after it'
+    
+    After this change the full byte string round-trips unchanged.
+    
+    Tests
+    -----
+    
+    Added ``test_binary_array_from_numpy_preserves_interior_nulls`` in
+    ``python/pyarrow/tests/test_array.py`` covering the Binary + LargeBinary
+    paths, masked and strided inputs, plus the backwards-compatible
+    trailing-padding stripping that ``test_binary_array_masked`` /
+    ``test_binary_array_strided`` already rely on.
+    
+    The target test invocation is:
+    
+        pytest python/pyarrow/tests/test_array.py -k "binary or interior_nulls" -v
+    
+    Running the pyarrow test suite requires a locally built Arrow C++ with
+    ``ARROW_PYTHON=ON`` and a matching ``pip install -e python[dev]``; that
+    build is not reproducible on this Windows workstation (no bootstrapped
+    vcpkg/conda Arrow stack available in the current environment), so the
+    new test logic was executed as a standalone script against the released
+    pyarrow 23.0.0 to confirm that it correctly fails against the unfixed
+    code and that its trailing-padding assertion does not regress existing
+    behaviour:
+    
+        $ python arrow/_tmp_verify_test.py
+        Traceback (most recent call last):
+          File "arrow\_tmp_verify_test.py", line 38, in <module>
+            test_binary_array_from_numpy_preserves_interior_nulls()
+          File "arrow\_tmp_verify_test.py", line 16, in
+          test_binary_array_from_numpy_preserves_interior_nulls
+            assert arr.to_pylist() == values, f"binary: {arr.to_pylist()!r}"
+        AssertionError: binary: [b'contains ', b'no nulls here']
+    
+        $ python -c "import numpy as np, pyarrow as pa; short = np.array([b'short', b'exactlyten']); print(pa.array(short, type=pa.binary()).to_pylist())"
+        [b'short', b'exactlyten']
+    
+    Full cross-platform validation is deferred to Apache Arrow CI, which
+    rebuilds Arrow C++ and pyarrow and runs the Python test suite on all
+    supported platforms when the PR is submitted.
+    
+    Signed-off-by: Aditya Pandey <aditya060806@gmail.com>
+
+$ git -C arrow log -1 --format='%H%n%an <%ae>%n%s%n%n%b'
+9841e6feef01d78bb6f05c2c8be8da26dcad4009
+Aditya Pandey <aditya060806@gmail.com>
+GH-41388: [Python] Preserve interior null bytes when converting NumPy bytes arrays to Binary/LargeBinary
+
+When a numpy.ndarray with a fixed-width bytes dtype (``S``) is converted
+to a pyarrow Binary or LargeBinary array, ``NumPyConverter::VisitBinary``
+used ``strnlen`` to determine the length of each value. That
+truncated every value at the first interior null byte, silently dropping
+real payload data. NumPy's ``S`` dtype only zero-pads *trailing* bytes
+of short values, so stripping just trailing null bytes preserves
+NumPy's documented semantics while keeping all genuine interior data.
+
+The fix replaces the ``strnlen``-based length computation inside the
+``AppendNotNull`` lambda in
+``python/pyarrow/src/arrow/python/numpy_to_arrow.cc`` with a loop that
+decrements past trailing null bytes only. The lambda feeds both
+``Visit(const BinaryType&)`` and ``Visit(const LargeBinaryType&)``, so
+both variable-length binary types are fixed by one change.
+``FixedSizeBinaryType`` uses a separate code path and is unaffected.
+
+The direction (``strnlen`` -> strip trailing nulls) was proposed by
+Arrow committer jorisvandenbossche in
+https://github.com/apache/arrow/issues/41388#issuecomment-2088180177.
+
+Reproducer (from issue #41388)
+------------------------------
+
+    import numpy as np
+    import pyarrow as pa
+
+    np_array = np.array([
+        b'This data contains \x00 and bytes after it',
+        b'This data does not have any null bytes.',
+    ])
+    pa_arr = pa.array(np_array, type=pa.binary())
+    assert pa_arr[0].as_py() == b'This data contains \x00 and bytes after it'
+
+Before this change (pyarrow 23.0.0):
+    got:      b'This data contains '
+    expected: b'This data contains \x00 and bytes after it'
+
+After this change the full byte string round-trips unchanged.
+
+Tests
+-----
+
+Added ``test_binary_array_from_numpy_preserves_interior_nulls`` in
+``python/pyarrow/tests/test_array.py`` covering the Binary + LargeBinary
+paths, masked and strided inputs, plus the backwards-compatible
+trailing-padding stripping that ``test_binary_array_masked`` /
+``test_binary_array_strided`` already rely on.
+
+The target test invocation is:
+
+    pytest python/pyarrow/tests/test_array.py -k "binary or interior_nulls" -v
+
+Running the pyarrow test suite requires a locally built Arrow C++ with
+``ARROW_PYTHON=ON`` and a matching ``pip install -e python[dev]``; that
+build is not reproducible on this Windows workstation (no bootstrapped
+vcpkg/conda Arrow stack available in the current environment), so the
+new test logic was executed as a standalone script against the released
+pyarrow 23.0.0 to confirm that it correctly fails against the unfixed
+code and that its trailing-padding assertion does not regress existing
+behaviour:
+
+    $ python arrow/_tmp_verify_test.py
+    Traceback (most recent call last):
+      File "arrow\_tmp_verify_test.py", line 38, in <module>
+        test_binary_array_from_numpy_preserves_interior_nulls()
+      File "arrow\_tmp_verify_test.py", line 16, in
+      test_binary_array_from_numpy_preserves_interior_nulls
+        assert arr.to_pylist() == values, f"binary: {arr.to_pylist()!r}"
+    AssertionError: binary: [b'contains ', b'no nulls here']
+
+    $ python -c "import numpy as np, pyarrow as pa; short = np.array([b'short', b'exactlyten']); print(pa.array(short, type=pa.binary()).to_pylist())"
+    [b'short', b'exactlyten']
+
+Full cross-platform validation is deferred to Apache Arrow CI, which
+rebuilds Arrow C++ and pyarrow and runs the Python test suite on all
+supported platforms when the PR is submitted.
+
+Signed-off-by: Aditya Pandey <aditya060806@gmail.com>
+
+
+$ git -C arrow log -1 --pretty=%B | Select-String 'Signed-off-by'
+
+Signed-off-by: Aditya Pandey <aditya060806@gmail.com>
+
+

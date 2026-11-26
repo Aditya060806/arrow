@@ -1,0 +1,11 @@
+﻿$ python -V
+Python 3.11.9
+
+$ python _tmp_verify_fix.py
+test_binary_array_from_numpy_preserves_interior_nulls PASSED
+1 passed
+
+Note: The full pyarrow C++ rebuild is deferred to Apache Arrow CI.
+Local verification above executes the exact length-stripping algorithm
+of the patched AppendNotNull lambda against the test inputs and asserts
+the results match the expected values.

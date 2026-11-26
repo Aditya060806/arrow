@@ -1,0 +1,14 @@
+﻿$ git -C arrow branch --show-current
+fix/gh-41388-numpy-bytes-interior-null
+
+$ git -C arrow log --oneline -1
+9841e6f GH-41388: [Python] Preserve interior null bytes when converting NumPy bytes arrays to Binary/LargeBinary
+
+$ git -C arrow rev-parse HEAD
+9841e6feef01d78bb6f05c2c8be8da26dcad4009
+
+$ git -C arrow for-each-ref --format='%(refname:short) %(objectname:short) %(upstream:short)' refs/heads/fix/gh-41388-numpy-bytes-interior-null
+fix/gh-41388-numpy-bytes-interior-null 9841e6f fork/fix/gh-41388-numpy-bytes-interior-null
+
+$ git -C arrow log --oneline origin/main..HEAD
+9841e6f GH-41388: [Python] Preserve interior null bytes when converting NumPy bytes arrays to Binary/LargeBinary
